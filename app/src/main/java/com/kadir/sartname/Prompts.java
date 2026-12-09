@@ -32,7 +32,11 @@ final class Prompts {
             + "önce başlık paragrafı (metin='GENEL HÜKÜMLER', stil = HEDEF'teki bir bölüm başlığının numarası), sonra her madde ayrı 'paragraf' olarak. "
             + "Süre, gün, yıl, adet, bedel gibi şartları ÖRNEK'teki anlamıyla eksiksiz aktar.\n"
             + "9) ÖRNEK'te içi boş maddeleri, HEDEF projesinde olmayan yapı türlerine (ör. HEDEF'te dükkan yoksa dükkan bölümü) ait bölümleri ekleme.\n"
-            + "10) Eklenen metin resmi şartname Türkçesiyle, kısa ve '...acaktır/...ecektir' kipinde olsun. Yeni başlık uydurma; mevcut başlıkları kullan.\n\n"
+            + "11) HEDEF aynı kalem için daha iyi seçeneğin YANINDA daha kötü bir alternatif de sayıyorsa (ör. 'TSE - 708 ST III B 420C', 'Rehau, Winsa veya Pimapen', "
+            + "'Vaillant, Baymak veya Eca'), ÖRNEK'te olmayan kötü alternatifi 'degistir' ile yeni='' vererek kırmızı yap; ortak olan iyi seçenek siyah kalır. "
+            + "Bir bilginin HEDEF'te siyah olarak zaten yazıyor olması, yanındaki kötü alternatifin kırmızı yapılmasına engel değildir.\n"
+            + "12) 'sonra' ve 'eski' alanlarına [[MAVI: / [[KIRMIZI: / ]] işaretlerini veya (R numara) yazma; yalnızca belgedeki düz metni kopyala.\n"
+            + "13) Eklenen metin resmi şartname Türkçesiyle, kısa ve '...acaktır/...ecektir' kipinde olsun. Yeni başlık uydurma; mevcut başlıkları kullan.\n\n"
             + "ÇIKTI BİÇİMİ (JSON): ÖRNEK BÖLÜMÜ'ndeki her (R numara) için bir girdi ver:\n"
             + "{\"maddeler\":[\n"
             + " {\"r\":5,\"durum\":\"yok | ornek_iyi | ornek_detayli | hedef_iyi | ayni | gecersiz\",\"hedef_p\":[12],\"islemler\":[\n"
@@ -63,6 +67,23 @@ final class Prompts {
             + " {\"islem\":\"kirmizi_kaldir\",\"p\":5,\"metin\":\"KIRMIZI içinde birebir geçen ve siyaha dönecek metin\"}\n"
             + "]}\n"
             + "Tekrar yoksa {\"islemler\":[]} döndür. [[ ]] işaretlerini metne dahil etme. Yalnızca JSON döndür.";
+
+    static final String PASS3 =
+            PASS1.substring(0, PASS1.indexOf("ÇIKTI BİÇİMİ"))
+            + "\nŞİMDİ SON KONTROL YAPIYORSUN. HEDEF daha önce bölüm bölüm düzenlendi; sana HEDEF'in güncel hâli ve ÖRNEK'in TAMAMI veriliyor. "
+            + "Yalnızca GÖZDEN KAÇMIŞ olanları bul:\n"
+            + "a) ÖRNEK'te marka/model/sınıf/standart/adet/ölçü daha iyi olduğu hâlde HEDEF'te henüz kırmızı+mavi yapılmamış yerler (ör. ST III → B420C, Arçelik → Daikin).\n"
+            + "b) HEDEF'te iyi seçeneğin yanında hâlâ siyah duran kötü alternatifler (kural 11).\n"
+            + "c) ÖRNEK'te olup HEDEF'te ne siyah ne mavi olarak hiç geçmeyen maddeler ve markalar.\n"
+            + "Zaten yapılmış olanları TEKRAR ETME. Hiç eksik yoksa boş liste ver.\n\n"
+            + "ÇIKTI BİÇİMİ (JSON):\n{\"islemler\":[ {\"islem\":\"ekle\",\"p\":12,\"sonra\":\"...\",\"metin\":\"...\"}, "
+            + "{\"islem\":\"degistir\",\"p\":20,\"eski\":\"...\",\"yeni\":\"...\"}, {\"islem\":\"paragraf\",\"p\":14,\"metin\":\"...\",\"stil\":14} ]}\n"
+            + "- 'sonra' ve 'eski' belirtilen paragraftan birebir kopyalanmalı. Yalnızca JSON döndür.";
+
+    static String pass3User(String targetListing, String reference) {
+        return "=== HEDEF (güncel hâli) ===\n" + targetListing + "\n=== ÖRNEK (tamamı) ===\n" + reference
+                + "\n=== SON ===\nGözden kaçan işlemleri JSON olarak ver.";
+    }
 
     static String pass1User(String targetListing, String chunk, int part, int parts) {
         return "=== HEDEF (içinde düzenleme yapılacak, tamamı) ===\n" + targetListing

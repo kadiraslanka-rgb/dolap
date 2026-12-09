@@ -357,15 +357,27 @@ public final class DocxDoc {
     // ------------------------------------------------------------------ metin bulma (boşluk toleranslı)
 
     /** hay içinde needle'ı arar; tam eşleşme yoksa boşluk/tırnak farklarını yok sayar. {başlangıç, bitiş} döner. */
+    static String cleanNeedle(String n) {
+        if (n == null) return "";
+        return n.replace("[[MAVI:", "").replace("[[KIRMIZI:", "").replace("]]", "").replace("[[", "")
+                .replaceAll("\\(R[0-9]+\\)", "").trim();
+    }
+
     static int[] find(String hay, String needle) {
+        needle = cleanNeedle(needle);
         if (needle.isEmpty()) return null;
-        int i = hay.indexOf(needle);
+        int[] r = find0(hay, needle, false);
+        return r != null ? r : find0(hay, needle, true);
+    }
+
+    private static int[] find0(String hay, String needle, boolean fold) {
+        int i = fold ? -1 : hay.indexOf(needle);
         if (i >= 0) return new int[]{i, i + needle.length()};
         StringBuilder h = new StringBuilder();
         List<Integer> map = new ArrayList<>();
         boolean sp = false;
         for (int k = 0; k < hay.length(); k++) {
-            char c = norm(hay.charAt(k));
+            char c = fold ? fold(hay.charAt(k)) : norm(hay.charAt(k));
             if (Character.isWhitespace(c)) { if (!sp) { h.append(' '); map.add(k); sp = true; } continue; }
             sp = false;
             h.append(c);
@@ -374,7 +386,7 @@ public final class DocxDoc {
         StringBuilder n = new StringBuilder();
         sp = false;
         for (char c0 : needle.trim().toCharArray()) {
-            char c = norm(c0);
+            char c = fold ? fold(c0) : norm(c0);
             if (Character.isWhitespace(c)) { if (!sp) { n.append(' '); sp = true; } continue; }
             sp = false;
             n.append(c);
@@ -386,6 +398,24 @@ public final class DocxDoc {
         int start = map.get(j);
         int end = map.get(j + ns.length() - 1) + 1;
         return new int[]{start, end};
+    }
+
+    /** Türkçe harf, büyük/küçük ve noktalama farklarını yok sayan katlama (1 karaktere 1 karakter). */
+    private static char fold(char c) {
+        c = norm(c);
+        switch (c) {
+            case 'ı': case 'İ': case 'I': return 'i';
+            case 'ş': case 'Ş': return 's';
+            case 'ğ': case 'Ğ': return 'g';
+            case 'ü': case 'Ü': return 'u';
+            case 'ö': case 'Ö': return 'o';
+            case 'ç': case 'Ç': return 'c';
+            case 'â': case 'Â': return 'a';
+            case 'î': case 'Î': return 'i';
+            case 'û': case 'Û': return 'u';
+            case ',': case ';': case ':': return ',';
+            default: return Character.toLowerCase(c);
+        }
     }
 
     private static char norm(char c) {
@@ -446,7 +476,7 @@ public final class DocxDoc {
     private void insert(Element p, String anchor, String text) {
         if (text.trim().isEmpty()) throw new IllegalArgumentException("boş metin");
         String pt = paraText(p);
-        if (anchor == null || anchor.trim().isEmpty()) {
+        if (anchor == null || cleanNeedle(anchor).isEmpty()) {
             if (!pt.isEmpty() && !pt.endsWith(" ") && !text.startsWith(" ")) text = " " + text;
             Element ref = null;
             for (Element r : runs(p)) if (runText(r).length() > 0) ref = r;
@@ -456,7 +486,7 @@ public final class DocxDoc {
             return;
         }
         int[] f = find(pt, anchor);
-        if (f == null) throw new IllegalArgumentException("'" + cut(anchor) + "' paragrafta bulunamadı");
+        if (f == null) throw new IllegalArgumentException("'" + cut(cleanNeedle(anchor)) + "' paragrafta bulunamadı");
         List<Element> rs = range(p, f[0], f[1]);
         if (rs.isEmpty()) throw new IllegalArgumentException("konum bulunamadı");
         Element last = rs.get(rs.size() - 1);
@@ -470,16 +500,26 @@ public final class DocxDoc {
     private void replace(Element p, String old, String neu) {
         String pt = paraText(p);
         int[] f = find(pt, old);
-        if (f == null) throw new IllegalArgumentException("'" + cut(old) + "' paragrafta bulunamadı");
+        if (f == null) throw new IllegalArgumentException("'" + cut(cleanNeedle(old)) + "' paragrafta bulunamadı");
         List<Element> rs = range(p, f[0], f[1]);
         if (rs.isEmpty()) throw new IllegalArgumentException("konum bulunamadı");
-        for (Element r : rs) {
-            if (BLUE.equalsIgnoreCase(colorOf(r))) throw new IllegalArgumentException("eklenen metin üzerinde değişiklik yapılamaz");
+        List<Element> black = new ArrayList<>();
+        for (Element r : rs) if (!BLUE.equalsIgnoreCase(colorOf(r)) && !RED.equalsIgnoreCase(colorOf(r))) black.add(r);
+        if (black.isEmpty()) {
+            // tamamen daha önce eklenmiş (mavi) metin: kırmızı yapmak yerine mavinin kendisini düzelt
+            boolean allBlue = true;
+            for (Element r : rs) if (!BLUE.equalsIgnoreCase(colorOf(r))) allBlue = false;
+            if (!allBlue) throw new IllegalArgumentException("zaten kırmızı yapılmış");
+            String nv = neu == null ? "" : neu.trim();
+            setText(rs.get(0), nv.isEmpty() ? "" : (pt.substring(0, f[0]).endsWith(" ") ? nv : " " + nv));
+            for (int k = 1; k < rs.size(); k++) rs.get(k).getParentNode().removeChild(rs.get(k));
+            if (nv.isEmpty()) rs.get(0).getParentNode().removeChild(rs.get(0));
+            return;
         }
-        for (Element r : rs) styleRed(r);
+        for (Element r : black) styleRed(r);
         if (neu != null && !neu.trim().isEmpty()) {
             if (!neu.startsWith(" ") && !neu.startsWith(",")) neu = " " + neu;
-            Element last = rs.get(rs.size() - 1);
+            Element last = black.get(black.size() - 1);
             Element nr = newRunLike(last, neu);
             last.getParentNode().insertBefore(nr, last.getNextSibling());
         }

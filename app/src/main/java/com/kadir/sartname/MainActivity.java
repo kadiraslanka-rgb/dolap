@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
     private byte[] result;
     private String resultName;
 
-    private TextView targetLabel, refLabel, status, summary;
+    private TextView targetLabel, refLabel, status, summary, keyInfo;
     private Button runBtn, downloadBtn;
     private ProgressBar progress;
     private volatile boolean busy;
@@ -103,6 +103,13 @@ public class MainActivity extends Activity {
         legend.setTextColor(0xFF55606E);
         legend.setPadding(dp(4), dp(6), dp(4), dp(14));
         col.addView(legend);
+
+        keyInfo = new TextView(this);
+        keyInfo.setTextSize(13);
+        keyInfo.setPadding(dp(4), 0, dp(4), dp(12));
+        keyInfo.setOnClickListener(v -> showSettings());
+        col.addView(keyInfo);
+        refreshKeyInfo();
 
         runBtn = bigButton("İŞLEMİ YAP", BLUE);
         runBtn.setOnClickListener(v -> start());
@@ -274,12 +281,13 @@ public class MainActivity extends Activity {
         runBtn.setEnabled(false);
         runBtn.setAlpha(0.5f);
         progress.setVisibility(View.VISIBLE);
-        final String apiKey = key(), model = model();
+        final java.util.List<String> apiKeys = keys();
+        final String model = model();
         new Thread(() -> {
             try {
                 byte[] t = readUri(targetUri);
                 byte[] r = readUri(refUri);
-                Processor.Output out = Processor.run(t, targetName, r, refName, apiKey, model,
+                Processor.Output out = Processor.run(t, targetName, r, refName, apiKeys, model,
                         msg -> runOnUiThread(() -> status.setText(msg)));
                 runOnUiThread(() -> done(out));
             } catch (Throwable e) {
@@ -373,7 +381,21 @@ public class MainActivity extends Activity {
 
     private SharedPreferences prefs() { return getSharedPreferences("ayarlar", MODE_PRIVATE); }
 
-    private String key() { return prefs().getString("key", "").trim(); }
+    private java.util.List<String> keys() {
+        String raw = prefs().getString("keys", prefs().getString("key", ""));
+        java.util.List<String> l = new java.util.ArrayList<>();
+        for (String k : raw.split("[\\s,;]+")) if (k.trim().length() > 10 && !l.contains(k.trim())) l.add(k.trim());
+        return l;
+    }
+
+    private String key() { return keys().isEmpty() ? "" : keys().get(0); }
+
+    private void refreshKeyInfo() {
+        if (keyInfo == null) return;
+        int n = keys().size();
+        keyInfo.setText(n == 0 ? "🔑 API anahtarı girilmemiş — dokunun" : "🔑 " + n + " API anahtarı kayıtlı  ·  Model: " + model() + "  ·  değiştirmek için dokunun");
+        keyInfo.setTextColor(n == 0 ? RED : 0xFF55606E);
+    }
 
     private String model() { return prefs().getString("model", MODELS[0]); }
 
@@ -389,11 +411,16 @@ public class MainActivity extends Activity {
         info.setTextSize(14);
         box.addView(info);
 
+        TextView kl = new TextView(this);
+        kl.setText("API anahtarları — her satıra bir tane. Birinin kotası dolunca otomatik olarak sıradakine geçilir.");
+        kl.setPadding(0, dp(10), 0, 0);
+        box.addView(kl);
         EditText k = new EditText(this);
-        k.setHint("API anahtarı (AIza…)");
-        k.setSingleLine(true);
-        k.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        k.setText(key());
+        k.setHint("AIza…\nAIza…");
+        k.setSingleLine(false);
+        k.setMinLines(3);
+        k.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        k.setText(android.text.TextUtils.join("\n", keys()));
         box.addView(k, lp(-1, -2, dp(10), 0));
 
         TextView ml = new TextView(this);
@@ -410,10 +437,11 @@ public class MainActivity extends Activity {
                 .setTitle("Ayarlar")
                 .setView(box)
                 .setPositiveButton("Kaydet", (d, w) -> {
-                    prefs().edit().putString("key", k.getText().toString().trim())
+                    prefs().edit().putString("keys", k.getText().toString().trim()).remove("key")
                             .putString("model", MODELS[sp.getSelectedItemPosition()]).apply();
                     if (!key().isEmpty() && !busy) status.setText("");
-                    toast("Kaydedildi");
+                    refreshKeyInfo();
+                    toast(keys().size() + " anahtar kaydedildi");
                 })
                 .setNegativeButton("Vazgeç", null)
                 .show();

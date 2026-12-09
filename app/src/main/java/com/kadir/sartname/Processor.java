@@ -14,7 +14,7 @@ public final class Processor {
     }
 
     public static Output run(byte[] target, String targetName, byte[] reference, String refName,
-                             String apiKey, String model, Progress pr) throws Exception {
+                             List<String> apiKeys, String model, Progress pr) throws Exception {
         pr.step("Dosyalar okunuyor…");
         DocxDoc doc;
         boolean fromDoc = false;
@@ -30,6 +30,9 @@ public final class Processor {
         boolean any = false;
         for (int i = 0; i < doc.size(); i++) if (!doc.text(i).trim().isEmpty()) { any = true; break; }
         if (!any) throw new IllegalArgumentException("Düzenlenecek dosyada metin bulunamadı");
+
+        StringBuilder rl = new StringBuilder();
+        for (String t : refParas) if (!t.trim().isEmpty() && !t.trim().matches("^[0-9.]+$")) rl.append(t.trim()).append('\n');
 
         // Örnek dosyayı başlık bilgisini koruyarak parçalara böl
         List<String> chunks = new java.util.ArrayList<>();
@@ -69,7 +72,7 @@ public final class Processor {
             String listing = doc.markedListing() + "(Belgenin son dolu paragrafı: [" + doc.lastFilled() + "])\n";
             String resp;
             try {
-                resp = Gemini.generate(apiKey, model, Prompts.PASS1, Prompts.pass1User(listing, chunks.get(k), k + 1, total), w);
+                resp = Gemini.generate(apiKeys, model, Prompts.PASS1, Prompts.pass1User(listing, chunks.get(k), k + 1, total), w);
             } catch (Exception e) {
                 rep.problems.add("Bölüm " + (k + 1) + " karşılaştırılamadı: " + e.getMessage());
                 continue;
@@ -86,10 +89,20 @@ public final class Processor {
             doc.apply(ops, rep);
         }
 
+        stage[0] = "Son kontrol: gözden kaçan farklar aranıyor…";
+        pr.step(stage[0]);
+        try {
+            String r3 = Gemini.generate(apiKeys, model, Prompts.PASS3,
+                    Prompts.pass3User(doc.markedListing() + "(Belgenin son dolu paragrafı: [" + doc.lastFilled() + "])\n", rl.toString()), w);
+            doc.apply(Json.list(Json.map(Json.parseLoose(r3)).get("islemler")), rep);
+        } catch (Exception e) {
+            rep.problems.add("Son kontrol yapılamadı: " + e.getMessage());
+        }
+
         stage[0] = "Son adım: tekrar kontrolü yapılıyor…";
         pr.step(stage[0]);
         try {
-            String r2 = Gemini.generate(apiKey, model, Prompts.PASS2, Prompts.pass2User(doc.markedListing()), w);
+            String r2 = Gemini.generate(apiKeys, model, Prompts.PASS2, Prompts.pass2User(doc.markedListing()), w);
             List<Object> ops2 = Json.list(Json.map(Json.parseLoose(r2)).get("islemler"));
             doc.applyCleanup(ops2, rep);
         } catch (Exception e) {

@@ -15,23 +15,47 @@ final class Gemini {
 
     interface Wait { void waiting(int seconds, String why); }
 
-    /** Seçilen modeli dener; meşgulse sıradaki ücretsiz modellere geçer. */
-    static String generate(String apiKey, String model, String system, String user, Wait wait) throws Exception {
+    static final class Busy extends RuntimeException { Busy(String m) { super(m); } }
+    static final class Quota extends RuntimeException { Quota(String m) { super(m); } }
+
+    private static int keyIndex = 0;
+
+    /**
+     * Seçilen modeli ve anahtarı dener. Anahtarın kotası dolarsa sıradaki anahtara,
+     * model meşgulse sıradaki ücretsiz modele geçer.
+     */
+    static String generate(List<String> keys, String model, String system, String user, Wait wait) throws Exception {
+        if (keys.isEmpty()) throw new RuntimeException("API anahtarı girilmemiş");
         String[] all = {model, "gemini-2.5-flash", "gemini-3-flash-preview", "gemini-2.5-pro", "gemini-3.5-flash"};
-        java.util.LinkedHashSet<String> order = new java.util.LinkedHashSet<>(java.util.Arrays.asList(all));
-        RuntimeException last = null;
-        for (String m : order) {
-            try {
-                return generateOne(apiKey, m, system, user, wait);
-            } catch (Busy b) {
-                last = new RuntimeException(b.getMessage());
-                if (wait != null) wait.waiting(0, m + " meşgul, başka modele geçiliyor");
+        java.util.LinkedHashSet<String> models = new java.util.LinkedHashSet<>(java.util.Arrays.asList(all));
+        String lastMsg = "Yapay zekâ sunucularına ulaşılamadı";
+        for (int round = 0; round < 2; round++) {
+            for (String m : models) {
+                int tried = 0;
+                while (tried < keys.size()) {
+                    int k = keyIndex % keys.size();
+                    try {
+                        if (wait != null) wait.waiting(-1, m + (keys.size() > 1 ? "  ·  Anahtar " + (k + 1) + "/" + keys.size() : ""));
+                        return generateOne(keys.get(k), m, system, user, wait);
+                    } catch (Quota q) {
+                        lastMsg = q.getMessage();
+                        tried++;
+                        keyIndex++;
+                        if (wait != null && keys.size() > 1) wait.waiting(0, "Anahtar " + (k + 1) + " kotası doldu, sıradaki anahtara geçiliyor");
+                    } catch (Busy b) {
+                        lastMsg = b.getMessage();
+                        if (wait != null) wait.waiting(0, m + " meşgul, başka modele geçiliyor");
+                        break;
+                    }
+                }
+            }
+            if (round == 0) {
+                if (wait != null) wait.waiting(60, "Tüm anahtar/modeller dolu, 1 dakika bekleniyor");
+                Thread.sleep(60_000L);
             }
         }
-        throw last != null ? last : new RuntimeException("Yapay zekâ sunucularına ulaşılamadı");
+        throw new RuntimeException(lastMsg + "\n\nTüm anahtarların kotası dolmuş olabilir. Ayarlar'dan yeni bir anahtar ekleyin veya daha sonra tekrar deneyin.");
     }
-
-    static final class Busy extends RuntimeException { Busy(String m) { super(m); } }
 
     private static String generateOne(String apiKey, String model, String system, String user, Wait wait) throws Exception {
         String body = "{"
@@ -44,7 +68,6 @@ final class Gemini {
         int attempt = 0;
         while (true) {
             attempt++;
-            if (wait != null && attempt == 1) wait.waiting(-1, model);
             HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
             c.setRequestMethod("POST");
             c.setConnectTimeout(30_000);
@@ -71,17 +94,22 @@ final class Gemini {
             String resp = code == 599 ? "bağlantı hatası" : read(c.getErrorStream());
             c.disconnect();
             boolean busy = code == 500 || code == 502 || code == 503 || code == 504 || code == 599;
-            if (code == 429 && attempt < 3) {
-                if (wait != null) wait.waiting(40, "Ücretsiz kota sınırı (429), bekleniyor");
-                Thread.sleep(40_000L);
-                continue;
+            if (code == 429) {
+                boolean daily = resp.toLowerCase().contains("per day") || resp.toLowerCase().contains("perday");
+                if (!daily && attempt < 2) {
+                    if (wait != null) wait.waiting(30, "Dakikalık kota sınırı (429), bekleniyor");
+                    Thread.sleep(30_000L);
+                    continue;
+                }
+                throw new Quota(errorMessage(code, resp));
             }
+            if (code == 400 && resp.toLowerCase().contains("api key")) throw new Quota(errorMessage(code, resp));
             if (busy && attempt < 2) {
                 if (wait != null) wait.waiting(10, "Sunucu yoğun (" + code + "), tekrar deneniyor");
                 Thread.sleep(10_000L);
                 continue;
             }
-            if (busy || code == 429 || code == 404) throw new Busy(errorMessage(code, resp));
+            if (busy || code == 404) throw new Busy(errorMessage(code, resp));
             throw new RuntimeException(errorMessage(code, resp));
         }
     }
