@@ -27,19 +27,31 @@ public final class Processor {
         else if (DocReader.isDoc(reference)) refParas = DocReader.paragraphs(reference);
         else throw new IllegalArgumentException("Örnek dosya Word (.docx veya .doc) değil");
 
-        StringBuilder tl = new StringBuilder();
-        int filled = 0;
-        for (int i = 0; i < doc.size(); i++) {
-            String t = doc.text(i).trim();
-            if (t.isEmpty()) continue;
-            tl.append('[').append(i).append("] ").append(t).append('\n');
-            filled++;
+        boolean any = false;
+        for (int i = 0; i < doc.size(); i++) if (!doc.text(i).trim().isEmpty()) { any = true; break; }
+        if (!any) throw new IllegalArgumentException("Düzenlenecek dosyada metin bulunamadı");
+
+        // Örnek dosyayı başlık bilgisini koruyarak parçalara böl
+        List<String> chunks = new java.util.ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        String heading = "";
+        int inChunk = 0, r = 0;
+        for (String t0 : refParas) {
+            String t = t0.trim();
+            if (t.isEmpty() || t.matches("^[0-9.]+$")) continue;
+            r++;
+            if (cur.length() == 0 && !heading.isEmpty()) cur.append("(Bu bölüm şu başlığın devamıdır: ").append(heading).append(")\n");
+            cur.append("(R").append(r).append(") ").append(t).append('\n');
+            inChunk++;
+            if (isHeading(t)) heading = t;
+            if (inChunk >= 22 || cur.length() > 4500) {
+                chunks.add(cur.toString());
+                cur.setLength(0);
+                inChunk = 0;
+            }
         }
-        if (filled == 0) throw new IllegalArgumentException("Düzenlenecek dosyada metin bulunamadı");
-        tl.append("(Belgenin son dolu paragrafı: [").append(doc.lastFilled()).append("])\n");
-        StringBuilder rl = new StringBuilder();
-        for (String t : refParas) if (!t.trim().isEmpty()) rl.append(t.trim()).append('\n');
-        if (rl.length() == 0) throw new IllegalArgumentException("Örnek dosyada metin bulunamadı");
+        if (cur.length() > 0) chunks.add(cur.toString());
+        if (chunks.isEmpty()) throw new IllegalArgumentException("Örnek dosyada metin bulunamadı");
 
         final String[] stage = {""};
         Gemini.Wait w = (s, why) -> {
@@ -48,15 +60,33 @@ public final class Processor {
             else pr.step(why + " (" + s + " sn)…");
         };
 
-        stage[0] = "Yapay zekâ iki şartnameyi karşılaştırıyor (1/2)…\nBu adım birkaç dakika sürebilir.";
-        pr.step(stage[0]);
-        String r1 = Gemini.generate(apiKey, model, Prompts.PASS1, Prompts.pass1User(tl.toString(), rl.toString()), w);
-        List<Object> ops = Json.list(Json.map(Json.parseLoose(r1)).get("islemler"));
         DocxDoc.Report rep = new DocxDoc.Report();
-        pr.step("Değişiklikler Word'e işleniyor…");
-        doc.apply(ops, rep);
+        int total = chunks.size();
+        for (int k = 0; k < total; k++) {
+            stage[0] = "Örnek dosya madde madde karşılaştırılıyor: bölüm " + (k + 1) + " / " + total
+                    + "\nEklenen: " + (rep.added + rep.newParas) + "  ·  Kırmızı/mavi: " + rep.changed;
+            pr.step(stage[0]);
+            String listing = doc.markedListing() + "(Belgenin son dolu paragrafı: [" + doc.lastFilled() + "])\n";
+            String resp;
+            try {
+                resp = Gemini.generate(apiKey, model, Prompts.PASS1, Prompts.pass1User(listing, chunks.get(k), k + 1, total), w);
+            } catch (Exception e) {
+                rep.problems.add("Bölüm " + (k + 1) + " karşılaştırılamadı: " + e.getMessage());
+                continue;
+            }
+            List<Object> ops = new java.util.ArrayList<>();
+            try {
+                java.util.Map<String, Object> root = Json.map(Json.parseLoose(resp));
+                for (Object m : Json.list(root.get("maddeler"))) ops.addAll(Json.list(Json.map(m).get("islemler")));
+                ops.addAll(Json.list(root.get("islemler")));
+            } catch (Exception e) {
+                rep.problems.add("Bölüm " + (k + 1) + " yanıtı okunamadı: " + e.getMessage());
+                continue;
+            }
+            doc.apply(ops, rep);
+        }
 
-        stage[0] = "Tekrar kontrolü yapılıyor (2/2)…";
+        stage[0] = "Son adım: tekrar kontrolü yapılıyor…";
         pr.step(stage[0]);
         try {
             String r2 = Gemini.generate(apiKey, model, Prompts.PASS2, Prompts.pass2User(doc.markedListing()), w);
@@ -87,6 +117,12 @@ public final class Processor {
         }
         out.summary = s.toString();
         return out;
+    }
+
+    static boolean isHeading(String t) {
+        if (t.length() > 80) return false;
+        if (DocxDoc.isHeadingLike(t)) return true;
+        return t.matches("^[0-9]+[.)]?\\s+[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ /,()-]+:?$");
     }
 
     private Processor() { }

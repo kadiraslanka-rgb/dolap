@@ -407,15 +407,16 @@ public final class DocxDoc {
     }
 
     public void apply(List<Object> ops, Report rep) {
+        final List<Element> snap = new ArrayList<>(current);
         List<Map<String, Object>> later = new ArrayList<>();
         for (Object o : ops) {
             Map<String, Object> op = Json.map(o);
             String kind = Json.str(op, "islem");
             int p = Json.integer(op, "p", -1);
             try {
-                if (p < 0 || p >= orig.size()) throw new IllegalArgumentException("paragraf numarası geçersiz");
+                if (p < 0 || p >= snap.size()) throw new IllegalArgumentException("paragraf numarası geçersiz");
                 if ("paragraf".equals(kind)) { later.add(op); continue; }
-                Element para = orig.get(p);
+                Element para = snap.get(p);
                 if ("ekle".equals(kind)) {
                     insert(para, Json.str(op, "sonra"), Json.str(op, "metin"));
                     rep.added++;
@@ -432,7 +433,7 @@ public final class DocxDoc {
             int p = Json.integer(op, "p", -1);
             try {
                 int st = Json.integer(op, "stil", -1);
-                newParagraph(orig.get(p), Json.str(op, "metin"), st >= 0 && st < orig.size() ? orig.get(st) : orig.get(p));
+                newParagraph(snap.get(p), Json.str(op, "metin"), st >= 0 && st < snap.size() ? snap.get(st) : snap.get(p));
                 rep.newParas++;
             } catch (Exception e) {
                 rep.failed++;
@@ -504,7 +505,7 @@ public final class DocxDoc {
 
     /** Belgenin son dolu paragrafının numarası (orijinal sıraya göre). */
     public int lastFilled() {
-        for (int i = orig.size() - 1; i >= 0; i--) if (!paraText(orig.get(i)).trim().isEmpty()) return i;
+        for (int i = current.size() - 1; i >= 0; i--) if (!paraText(current.get(i)).trim().isEmpty()) return i;
         return 0;
     }
 

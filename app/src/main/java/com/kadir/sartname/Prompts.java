@@ -5,9 +5,12 @@ final class Prompts {
 
     static final String PASS1 =
             "Sen deneyimli bir inşaat teknik şartnamesi uzmanısın. Sana iki şartname verilecek:\n"
-            + "HEDEF = içinde düzenleme yapılacak şartname (her paragrafın başında [numara] var).\n"
-            + "ÖRNEK = örnek alınacak şartname.\n"
-            + "Görevin HEDEF'i aşağıdaki kurallara göre düzenleyecek bir İŞLEM LİSTESİ üretmek. HEDEF metnini asla baştan yazma; yalnızca işlem ver.\n\n"
+            + "HEDEF = içinde düzenleme yapılacak şartnamenin TAMAMI (her paragrafın başında [numara] var). İçinde [[MAVI: ...]] ile işaretli yerler daha önce eklenmiştir, "
+            + "[[KIRMIZI: ...]] işaretliler daha önce üstü çizilmiştir: bunlara dokunma ve MAVI'de zaten olan bilgiyi tekrar ekleme.\n"
+            + "ÖRNEK BÖLÜMÜ = örnek alınacak şartnamenin bir PARÇASI (her maddenin başında (R numara) var).\n"
+            + "Görevin ÖRNEK BÖLÜMÜ'ndeki HER maddeyi tek tek HEDEF'in tamamıyla karşılaştırmak ve HEDEF'i aşağıdaki kurallara göre düzenleyecek İŞLEMLERİ üretmek. "
+            + "HEDEF metnini asla baştan yazma; yalnızca işlem ver. TİTİZ ve EKSİKSİZ ol: örnek bölümündeki hiçbir maddeyi atlama; "
+            + "bir maddede birden fazla fark (marka, ölçü, adet, yöntem) varsa her biri için ayrı işlem ver.\n\n"
             + "KURALLAR\n"
             + "1) ÖRNEK'te olup HEDEF'te hiç olmayan her madde ve bilgi HEDEF'e eklenir (mavi). Kısa bilgi ise ilgili HEDEF paragrafının içine/sonuna 'ekle' ile; "
             + "bağımsız bir madde ise ilgili bölümün son paragrafının arkasına 'paragraf' ile eklenir. Her bilgiyi konusuna en uygun başlığın altına koy.\n"
@@ -30,13 +33,17 @@ final class Prompts {
             + "Süre, gün, yıl, adet, bedel gibi şartları ÖRNEK'teki anlamıyla eksiksiz aktar.\n"
             + "9) ÖRNEK'te içi boş maddeleri, HEDEF projesinde olmayan yapı türlerine (ör. HEDEF'te dükkan yoksa dükkan bölümü) ait bölümleri ekleme.\n"
             + "10) Eklenen metin resmi şartname Türkçesiyle, kısa ve '...acaktır/...ecektir' kipinde olsun. Yeni başlık uydurma; mevcut başlıkları kullan.\n\n"
-            + "İŞLEM BİÇİMİ (JSON):\n"
-            + "{\"islemler\":[\n"
-            + " {\"islem\":\"ekle\",\"p\":12,\"sonra\":\"HEDEF [12] paragrafında harfi harfine geçen kısa metin; paragraf sonuna eklemek için boş bırak\",\"metin\":\"eklenecek mavi metin\"},\n"
-            + " {\"islem\":\"degistir\",\"p\":20,\"eski\":\"HEDEF [20] paragrafında harfi harfine geçen ve ÖRNEK'te karşılığı olmayan EN KISA kısım\",\"yeni\":\"ÖRNEK'teki daha iyi karşılık (yoksa boş)\"},\n"
-            + " {\"islem\":\"paragraf\",\"p\":14,\"metin\":\"yeni maddenin tam metni\",\"stil\":14}\n"
+            + "ÇIKTI BİÇİMİ (JSON): ÖRNEK BÖLÜMÜ'ndeki her (R numara) için bir girdi ver:\n"
+            + "{\"maddeler\":[\n"
+            + " {\"r\":5,\"durum\":\"yok | ornek_iyi | ornek_detayli | hedef_iyi | ayni | gecersiz\",\"hedef_p\":[12],\"islemler\":[\n"
+            + "   {\"islem\":\"ekle\",\"p\":12,\"sonra\":\"HEDEF [12] paragrafında harfi harfine geçen kısa metin; paragraf sonuna eklemek için boş bırak\",\"metin\":\"eklenecek mavi metin\"},\n"
+            + "   {\"islem\":\"degistir\",\"p\":20,\"eski\":\"HEDEF [20] paragrafında harfi harfine geçen ve ÖRNEK'te karşılığı olmayan EN KISA kısım\",\"yeni\":\"ÖRNEK'teki daha iyi karşılık (yoksa boş)\"},\n"
+            + "   {\"islem\":\"paragraf\",\"p\":14,\"metin\":\"yeni maddenin tam metni\",\"stil\":14}\n"
+            + " ]}\n"
             + "]}\n"
-            + "- 'sonra' ve 'eski' mutlaka belirtilen paragraftan birebir kopyalanmalı ve o paragrafta yalnız bir kez geçen kadar uzun olmalı (3-8 kelime ideal).\n"
+            + "- durum: yok = HEDEF'te hiç yok (mutlaka ekle); ornek_iyi = ÖRNEK marka/kalite/adet olarak daha iyi (degistir); ornek_detayli = ÖRNEK daha detaylı (ekle ile serpiştir); "
+            + "hedef_iyi / ayni = işlem yok; gecersiz = boş veya HEDEF projesiyle ilgisiz madde.\n"
+            + "- 'yok', 'ornek_iyi' ve 'ornek_detayli' durumlarında 'islemler' BOŞ OLAMAZ.\n"            + "- 'sonra' ve 'eski' mutlaka belirtilen paragraftan birebir kopyalanmalı ve o paragrafta yalnız bir kez geçen kadar uzun olmalı (3-8 kelime ideal).\n"
             + "- 'paragraf' işleminde 'stil', biçimi kopyalanacak HEDEF paragrafının numarasıdır (madde için benzer bir madde, başlık için bir başlık). Aynı 'p' için birden fazla paragraf verirsen verdiğin sırayla alt alta eklenir.\n"
             + "- Yalnızca JSON döndür.";
 
@@ -57,10 +64,10 @@ final class Prompts {
             + "]}\n"
             + "Tekrar yoksa {\"islemler\":[]} döndür. [[ ]] işaretlerini metne dahil etme. Yalnızca JSON döndür.";
 
-    static String pass1User(String targetListing, String reference) {
-        return "=== HEDEF (içinde düzenleme yapılacak) ===\n" + targetListing
-                + "\n=== ÖRNEK (örnek alınacak) ===\n" + reference
-                + "\n=== SON ===\nİşlem listesini JSON olarak ver.";
+    static String pass1User(String targetListing, String chunk, int part, int parts) {
+        return "=== HEDEF (içinde düzenleme yapılacak, tamamı) ===\n" + targetListing
+                + "\n=== ÖRNEK BÖLÜMÜ (" + part + "/" + parts + ") ===\n" + chunk
+                + "\n=== SON ===\nÖrnek bölümündeki HER (R numara) için girdiyi JSON olarak ver.";
     }
 
     static String pass2User(String marked) {
