@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- sayfa -->
+    <path android:fillColor="#FFFFFF" android:pathData="M34,26 L66,26 L76,36 L76,82 L34,82 Z" />
+    <path android:fillColor="#C9D3E3" android:pathData="M66,26 L66,36 L76,36 Z" />
+    <!-- siyah satırlar -->
+    <path android:fillColor="#37414D" android:pathData="M40,42 L70,42 L70,45 L40,45 Z" />
+    <path android:fillColor="#37414D" android:pathData="M40,64 L70,64 L70,67 L40,67 Z" />
+    <!-- kırmızı üstü çizili -->
+    <path android:fillColor="#E53935" android:pathData="M40,50 L56,50 L56,54 L40,54 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M39,51.5 L57,51.5 L57,52.5 L39,52.5 Z" />
+    <!-- mavi ekleme -->
+    <path android:fillColor="#1F6FD1" android:pathData="M58,50 L70,50 L70,54 L58,54 Z" />
+    <path android:fillColor="#1F6FD1" android:pathData="M40,57 L66,57 L66,61 L40,61 Z" />
+    <path android:fillColor="#1F6FD1" android:pathData="M40,71 L60,71 L60,75 L40,75 Z" />
+</vector>
