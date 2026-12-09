@@ -41,16 +41,23 @@ public final class Processor {
         for (String t : refParas) if (!t.trim().isEmpty()) rl.append(t.trim()).append('\n');
         if (rl.length() == 0) throw new IllegalArgumentException("Örnek dosyada metin bulunamadı");
 
-        Gemini.Wait w = (s, why) -> pr.step(why + " (" + s + " sn)…");
+        final String[] stage = {""};
+        Gemini.Wait w = (s, why) -> {
+            if (s < 0) pr.step(stage[0] + "\nModel: " + why);
+            else if (s == 0) pr.step(why + "…");
+            else pr.step(why + " (" + s + " sn)…");
+        };
 
-        pr.step("Yapay zekâ iki şartnameyi karşılaştırıyor (1/2)…\nBu adım birkaç dakika sürebilir.");
+        stage[0] = "Yapay zekâ iki şartnameyi karşılaştırıyor (1/2)…\nBu adım birkaç dakika sürebilir.";
+        pr.step(stage[0]);
         String r1 = Gemini.generate(apiKey, model, Prompts.PASS1, Prompts.pass1User(tl.toString(), rl.toString()), w);
         List<Object> ops = Json.list(Json.map(Json.parseLoose(r1)).get("islemler"));
         DocxDoc.Report rep = new DocxDoc.Report();
         pr.step("Değişiklikler Word'e işleniyor…");
         doc.apply(ops, rep);
 
-        pr.step("Tekrar kontrolü yapılıyor (2/2)…");
+        stage[0] = "Tekrar kontrolü yapılıyor (2/2)…";
+        pr.step(stage[0]);
         try {
             String r2 = Gemini.generate(apiKey, model, Prompts.PASS2, Prompts.pass2User(doc.markedListing()), w);
             List<Object> ops2 = Json.list(Json.map(Json.parseLoose(r2)).get("islemler"));

@@ -15,40 +15,104 @@ final class Gemini {
 
     interface Wait { void waiting(int seconds, String why); }
 
+    /** Seçilen modeli dener; meşgulse sıradaki ücretsiz modellere geçer. */
     static String generate(String apiKey, String model, String system, String user, Wait wait) throws Exception {
+        String[] all = {model, "gemini-2.5-flash", "gemini-3-flash-preview", "gemini-2.5-pro", "gemini-3.5-flash"};
+        java.util.LinkedHashSet<String> order = new java.util.LinkedHashSet<>(java.util.Arrays.asList(all));
+        RuntimeException last = null;
+        for (String m : order) {
+            try {
+                return generateOne(apiKey, m, system, user, wait);
+            } catch (Busy b) {
+                last = new RuntimeException(b.getMessage());
+                if (wait != null) wait.waiting(0, m + " meşgul, başka modele geçiliyor");
+            }
+        }
+        throw last != null ? last : new RuntimeException("Yapay zekâ sunucularına ulaşılamadı");
+    }
+
+    static final class Busy extends RuntimeException { Busy(String m) { super(m); } }
+
+    private static String generateOne(String apiKey, String model, String system, String user, Wait wait) throws Exception {
         String body = "{"
                 + "\"systemInstruction\":{\"parts\":[{\"text\":" + Json.quote(system) + "}]},"
                 + "\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":" + Json.quote(user) + "}]}],"
                 + "\"generationConfig\":{\"temperature\":0.2,\"maxOutputTokens\":65536,\"responseMimeType\":\"application/json\"}"
                 + "}";
         String url = "https://generativelanguage.googleapis.com/v1beta/models/" + URLEncoder.encode(model, "UTF-8")
-                + ":generateContent";
+                + ":streamGenerateContent?alt=sse";
         int attempt = 0;
         while (true) {
             attempt++;
+            if (wait != null && attempt == 1) wait.waiting(-1, model);
             HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
             c.setRequestMethod("POST");
             c.setConnectTimeout(30_000);
-            c.setReadTimeout(600_000);
+            c.setReadTimeout(300_000);
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             c.setRequestProperty("x-goog-api-key", apiKey.trim());
-            try (OutputStream o = c.getOutputStream()) {
-                o.write(body.getBytes(StandardCharsets.UTF_8));
+            int code;
+            try {
+                try (OutputStream o = c.getOutputStream()) { o.write(body.getBytes(StandardCharsets.UTF_8)); }
+                code = c.getResponseCode();
+            } catch (java.io.IOException io) {
+                code = 599;
             }
-            int code = c.getResponseCode();
-            String resp = read(code >= 400 ? c.getErrorStream() : c.getInputStream());
+            if (code == 200) {
+                try {
+                    return readStream(c.getInputStream());
+                } catch (java.net.SocketTimeoutException te) {
+                    code = 504;
+                } finally {
+                    c.disconnect();
+                }
+            }
+            String resp = code == 599 ? "bağlantı hatası" : read(c.getErrorStream());
             c.disconnect();
-            if (code == 200) return extractText(resp);
-            boolean retry = code == 429 || code == 500 || code == 503 || code == 504;
-            if (retry && attempt < 5) {
-                int secs = code == 429 ? 40 : 15;
-                if (wait != null) wait.waiting(secs, code == 429 ? "Ücretsiz kota sınırı, bekleniyor" : "Sunucu yoğun, tekrar deneniyor");
-                Thread.sleep(secs * 1000L);
+            boolean busy = code == 500 || code == 502 || code == 503 || code == 504 || code == 599;
+            if (code == 429 && attempt < 3) {
+                if (wait != null) wait.waiting(40, "Ücretsiz kota sınırı (429), bekleniyor");
+                Thread.sleep(40_000L);
                 continue;
             }
+            if (busy && attempt < 2) {
+                if (wait != null) wait.waiting(10, "Sunucu yoğun (" + code + "), tekrar deneniyor");
+                Thread.sleep(10_000L);
+                continue;
+            }
+            if (busy || code == 429 || code == 404) throw new Busy(errorMessage(code, resp));
             throw new RuntimeException(errorMessage(code, resp));
         }
+    }
+
+    /** SSE akışını okuyup düşünce olmayan metin parçalarını birleştirir. */
+    private static String readStream(InputStream in) throws Exception {
+        StringBuilder text = new StringBuilder();
+        String finish = "";
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(in, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (!line.startsWith("data:")) continue;
+                String js = line.substring(5).trim();
+                if (js.isEmpty()) continue;
+                Map<String, Object> m = Json.map(Json.parse(js));
+                if (m.containsKey("error")) throw new RuntimeException(Json.str(Json.map(m.get("error")), "message"));
+                for (Object co : Json.list(m.get("candidates"))) {
+                    Map<String, Object> cand = Json.map(co);
+                    if (cand.containsKey("finishReason")) finish = Json.str(cand, "finishReason");
+                    for (Object p : Json.list(Json.map(cand.get("content")).get("parts"))) {
+                        Map<String, Object> part = Json.map(p);
+                        if (Json.bool(part, "thought")) continue;
+                        text.append(Json.str(part, "text"));
+                    }
+                }
+            }
+        }
+        if ("MAX_TOKENS".equals(finish))
+            throw new RuntimeException("Yanıt çok uzun olduğu için kesildi. Ayarlardan Gemini 2.5 Pro seçip tekrar deneyin.");
+        if (text.length() == 0) throw new Busy("Yapay zekâ boş yanıt döndürdü (" + finish + ")");
+        return text.toString();
     }
 
     private static String extractText(String resp) {
