@@ -21,6 +21,19 @@ jobs:
         run: |
           set -o pipefail
           gradle --no-daemon assembleRelease 2>&1 | tee build.log
+      - name: Android 15 testi
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          bash test/android-test.sh 2>&1 | tee test.log
+      - name: Test sonucu
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-sonuc
+          path: |
+            sonuc
+            test.log
       - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk "Sartname-Karsilastir.apk"
       - name: Release

@@ -19,11 +19,6 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import javax.xml.parsers.DocumentBuilderFactory;
-import javax.xml.transform.OutputKeys;
-import javax.xml.transform.Transformer;
-import javax.xml.transform.TransformerFactory;
-import javax.xml.transform.dom.DOMSource;
-import javax.xml.transform.stream.StreamResult;
 
 /**
  * .docx belgesini açar, paragrafların metnini verir ve renkli (mavi ekleme / kırmızı üstü çizili) düzenlemeleri uygular.
@@ -74,7 +69,7 @@ public final class DocxDoc {
             if (!t.isEmpty()) {
                 body.append("<w:r><w:rPr><w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" w:cs=\"Calibri\"/>")
                         .append(head ? "<w:b/>" : "").append("<w:sz w:val=\"22\"/></w:rPr><w:t xml:space=\"preserve\">")
-                        .append(esc(t)).append("</w:t></w:r>");
+                        .append(esc(XmlOut.clean(t))).append("</w:t></w:r>");
             }
             body.append("</w:p>");
         }
@@ -87,11 +82,20 @@ public final class DocxDoc {
                 + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
                 + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
                 + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"
+                + "<Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>"
                 + "</Types>").getBytes(StandardCharsets.UTF_8));
         m.put("_rels/.rels", ("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
                 + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
                 + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>"
                 + "</Relationships>").getBytes(StandardCharsets.UTF_8));
+        m.put("word/_rels/document.xml.rels", ("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>"
+                + "</Relationships>").getBytes(StandardCharsets.UTF_8));
+        m.put("word/styles.xml", ("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                + "<w:styles xmlns:w=\"" + W + "\"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" w:cs=\"Calibri\"/>"
+                + "<w:sz w:val=\"22\"/><w:lang w:val=\"tr-TR\"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>"
+                + "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style></w:styles>").getBytes(StandardCharsets.UTF_8));
         m.put("word/document.xml", docXml.getBytes(StandardCharsets.UTF_8));
         return new DocxDoc(m, parse(m.get("word/document.xml")));
     }
@@ -105,13 +109,9 @@ public final class DocxDoc {
         return letters >= 3 && upper >= letters * 0.8;
     }
 
+    /** Belgeyi yazar ve vermeden önce yeniden açıp eksiksiz, geçerli bir Word dosyası olduğunu doğrular. */
     public byte[] save() throws Exception {
-        Transformer tf = TransformerFactory.newInstance().newTransformer();
-        tf.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
-        tf.setOutputProperty(OutputKeys.STANDALONE, "yes");
-        ByteArrayOutputStream xml = new ByteArrayOutputStream();
-        tf.transform(new DOMSource(dom), new StreamResult(xml));
-        entries.put("word/document.xml", xml.toByteArray());
+        entries.put("word/document.xml", XmlOut.write(dom));
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (ZipOutputStream z = new ZipOutputStream(out)) {
             for (Map.Entry<String, byte[]> e : entries.entrySet()) {
@@ -120,7 +120,23 @@ public final class DocxDoc {
                 z.closeEntry();
             }
         }
-        return out.toByteArray();
+        byte[] data = out.toByteArray();
+        verify(data);
+        return data;
+    }
+
+    private void verify(byte[] data) {
+        String why = null;
+        try {
+            List<String> back = load(data).allTexts();
+            List<Element> now = collectParas();
+            if (back.size() != now.size()) why = "paragraf sayısı tutmuyor";
+            for (int i = 0; why == null && i < now.size(); i++)
+                if (!back.get(i).equals(XmlOut.clean(paraText(now.get(i))))) why = (i + 1) + ". paragraf tutmuyor";
+        } catch (Exception e) {
+            why = e.getMessage() == null ? e.toString() : e.getMessage();
+        }
+        if (why != null) throw new IllegalStateException("Hazırlanan Word dosyası doğrulanamadı (" + why + ")");
     }
 
     private static Document parse(byte[] xml) throws Exception {
@@ -193,7 +209,7 @@ public final class DocxDoc {
             for (Node c : content) {
                 Element nr = dom.createElementNS(W, "w:r");
                 if (rPr != null) nr.appendChild(rPr.cloneNode(true));
-                nr.appendChild(c.cloneNode(true));
+                nr.appendChild(c); // taşı: metin kutusu paragrafları belgeden kopmasın
                 parent.insertBefore(nr, r);
             }
             parent.removeChild(r);
@@ -343,7 +359,7 @@ public final class DocxDoc {
         Element nr = dom.createElementNS(W, "w:r");
         Element pr = ref == null ? null : child(ref, "rPr");
         if (pr != null) nr.appendChild(pr.cloneNode(true));
-        setText(nr, text);
+        setText(nr, XmlOut.clean(text.replaceAll("[\\r\\n\\t]+", " ")));
         styleBlue(nr);
         return nr;
     }

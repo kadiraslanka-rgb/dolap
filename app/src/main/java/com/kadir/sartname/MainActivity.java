@@ -141,6 +141,21 @@ public class MainActivity extends Activity {
         summary.setVisibility(View.GONE);
         col.addView(summary, lp(-1, -2, dp(14), 0));
 
+        // Android 15+ içeriği saat/pil çubuğunun altına çizer: üstte ve altta o kadar boşluk bırak
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            int l, t, rt, b;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets x = in.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+                l = x.left; t = x.top; rt = x.right; b = x.bottom;
+            } else {
+                l = in.getSystemWindowInsetLeft(); t = in.getSystemWindowInsetTop();
+                rt = in.getSystemWindowInsetRight(); b = in.getSystemWindowInsetBottom();
+            }
+            bar.setPadding(dp(18), dp(14) + t, dp(8), dp(14));
+            root.setPadding(l, 0, rt, b);
+            return in;
+        });
         setContentView(root);
         if (key().isEmpty()) status.setText("Başlamadan önce ⚙ Ayarlar'dan ücretsiz Gemini API anahtarını girin.");
     }
@@ -333,7 +348,7 @@ public class MainActivity extends Activity {
                 v.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
                 Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
                 if (u == null) throw new IllegalStateException("İndirilenler klasörüne yazılamadı");
-                try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(result); }
+                writeChecked(u);
                 saved(u);
                 return;
             } catch (Exception e) {
@@ -347,9 +362,19 @@ public class MainActivity extends Activity {
         startActivityForResult(i, SAVE_DOC);
     }
 
-    private void writeTo(Uri u) {
-        try (OutputStream o = getContentResolver().openOutputStream(u)) {
+    /** "wt": var olan dosyanın üzerine yazılırken eski içerikten artık kalmasın. Yazılan geri okunup karşılaştırılır. */
+    private void writeChecked(Uri u) throws Exception {
+        try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) {
+            if (o == null) throw new IllegalStateException("Dosyaya yazılamadı");
             o.write(result);
+        }
+        if (!java.util.Arrays.equals(result, readUri(u))) throw new IllegalStateException("Dosya eksik yazıldı");
+    }
+
+    private void writeTo(Uri u) {
+        if (result == null) { toast("Sonuç artık bellekte değil, işlemi yeniden yapın"); return; }
+        try {
+            writeChecked(u);
             saved(u);
         } catch (Exception e) {
             toast("Kaydedilemedi: " + e.getMessage());
