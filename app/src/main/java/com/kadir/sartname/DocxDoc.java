@@ -15,7 +15,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -47,16 +46,12 @@ public final class DocxDoc {
     // ------------------------------------------------------------------ yükle / kaydet
 
     public static DocxDoc load(byte[] data) throws Exception {
-        Map<String, byte[]> m = new LinkedHashMap<>();
-        try (ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(data))) {
-            ZipEntry e;
-            while ((e = z.getNextEntry()) != null) {
-                if (e.isDirectory()) continue;
-                m.put(e.getName(), readAll(z));
-            }
-        }
+        Map<String, byte[]> m = ZipIn.read(data);
         byte[] doc = m.get("word/document.xml");
         if (doc == null) throw new IllegalArgumentException("Bu dosya geçerli bir Word (.docx) değil");
+        for (String need : new String[]{"[Content_Types].xml", "_rels/.rels"})
+            if (!m.containsKey(need)) throw new IllegalArgumentException("Bu Word dosyasının zorunlu parçaları eksik (" + need
+                    + "). Programın eski sürümünün bozuk çıktısı olabilir; ilk, düzenlenmemiş dosyayı seçin.");
         return new DocxDoc(m, parse(doc));
     }
 
@@ -128,6 +123,9 @@ public final class DocxDoc {
     private void verify(byte[] data) {
         String why = null;
         try {
+            Map<String, byte[]> parts = ZipIn.read(data);
+            for (Map.Entry<String, byte[]> e : entries.entrySet())
+                if (!java.util.Arrays.equals(e.getValue(), parts.get(e.getKey()))) throw new IllegalStateException("eksik parça: " + e.getKey());
             List<String> back = load(data).allTexts();
             List<Element> now = collectParas();
             if (back.size() != now.size()) why = "paragraf sayısı tutmuyor";
@@ -144,14 +142,6 @@ public final class DocxDoc {
         f.setNamespaceAware(true);
         try { f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true); } catch (Exception ignored) { }
         return f.newDocumentBuilder().parse(new ByteArrayInputStream(xml));
-    }
-
-    private static byte[] readAll(java.io.InputStream in) throws java.io.IOException {
-        ByteArrayOutputStream o = new ByteArrayOutputStream();
-        byte[] b = new byte[16384];
-        int n;
-        while ((n = in.read(b)) > 0) o.write(b, 0, n);
-        return o.toByteArray();
     }
 
     static String esc(String s) {

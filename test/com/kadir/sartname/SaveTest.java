@@ -55,6 +55,15 @@ public final class SaveTest {
             put(new File(dir, "docx.docx"), edit(DocxDoc.load(in)));
             put(new File(dir, "doc.docx"), edit(DocxDoc.fromParagraphs(Arrays.asList("TEKNİK ŞARTNAME", "Beton sınıfı C30 olacaktır. A & B <x>", "", "Son"))));
             try { put(new File(dir, "old.xml"), old(part(in))); } catch (Throwable t) { System.out.println("ESKI KAYDEDICI HATA: " + t); }
+            byte[] wps; try (InputStream i = new FileInputStream(a[0].replace("ornek", "wps"))) { wps = read(i); }
+            ZipInputStream zi = new ZipInputStream(new ByteArrayInputStream(wps)); int n = 0;
+            try { while (zi.getNextEntry() != null) { n++; read(zi); } } catch (Throwable t) { System.out.println("eski okuyucu: " + t); }
+            int all = ZipIn.read(wps).size();
+            System.out.println("WPS dosyasi: eski okuyucu " + n + " parca, yeni okuyucu " + all + " parca");
+            byte[] o = edit(DocxDoc.load(wps));
+            if (ZipIn.read(o).size() != all || !Arrays.equals(ZipIn.read(wps).get("word/media/image2.png"), ZipIn.read(o).get("word/media/image2.png")))
+                throw new IllegalStateException("parça kaybı");
+            put(new File(dir, "wps.docx"), o);
             System.out.println("TEST TAMAM");
         } catch (Throwable t) { t.printStackTrace(System.out); System.out.println("TEST BASARISIZ"); System.exit(1); }
     }

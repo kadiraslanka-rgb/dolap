@@ -10,7 +10,7 @@ yes | sdkmanager --install emulator platform-tools "$IMG" > /dev/null
 echo no | avdmanager create avd -n t -k "$IMG" -d pixel_6 --force
 mkdir -p cls sonuc
 SRC=app/src/main/java/com/kadir/sartname
-javac -encoding UTF-8 --release 17 -d cls $SRC/{Json,DocReader,XmlOut,DocxDoc}.java test/com/kadir/sartname/SaveTest.java
+javac -encoding UTF-8 --release 17 -d cls $SRC/{Json,DocReader,XmlOut,ZipIn,DocxDoc}.java test/com/kadir/sartname/SaveTest.java
 java -cp cls com.kadir.sartname.SaveTest test/ornek.docx sonuc
 D8=$(ls -d $ANDROID_HOME/build-tools/35* | tail -1)/d8
 $D8 --min-api 26 --output sonuc/t.jar $(find cls -name '*.class')
@@ -20,7 +20,7 @@ sleep 10; kill -0 $EMU || { cat emu.log; exit 1; }
 timeout 120 adb wait-for-device || { tail -40 emu.log; exit 1; }
 timeout 300 adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
 adb shell mkdir -p /data/local/tmp/o
-adb push sonuc/t.jar test/ornek.docx /data/local/tmp/
+adb push sonuc/t.jar test/ornek.docx test/wps.docx /data/local/tmp/
 adb shell 'CLASSPATH=/data/local/tmp/t.jar app_process / com.kadir.sartname.SaveTest /data/local/tmp/ornek.docx /data/local/tmp/o' | tee sonuc/android.txt
 adb pull /data/local/tmp/o sonuc/android
 adb install app/build/outputs/apk/release/app-release.apk
@@ -30,7 +30,7 @@ adb exec-out screencap -p > sonuc/ekran.png
 grep -q "TEST TAMAM" sonuc/android.txt
 python3 - <<'P'
 import zipfile, xml.dom.minidom as m
-for n in ("docx","doc"):
+for n in ("docx","doc","wps"):
     z=zipfile.ZipFile(f"sonuc/android/{n}.docx"); assert z.testzip() is None
     for f in z.namelist():
         if f.endswith((".xml",".rels")): m.parseString(z.read(f))

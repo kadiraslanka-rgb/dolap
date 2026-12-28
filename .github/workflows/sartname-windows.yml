@@ -21,12 +21,12 @@ jobs:
           set -e
           C=app/src/main/java/com/kadir/sartname
           mkdir -p cls
-          javac -encoding UTF-8 --release 21 -d cls $C/Json.java $C/DocReader.java $C/XmlOut.java $C/DocxDoc.java $C/Prompts.java $C/Gemini.java $C/Processor.java desktop/src/com/kadir/sartname/DesktopApp.java
+          javac -encoding UTF-8 --release 21 -d cls $C/Json.java $C/DocReader.java $C/XmlOut.java $C/ZipIn.java $C/DocxDoc.java $C/Prompts.java $C/Gemini.java $C/Processor.java desktop/src/com/kadir/sartname/DesktopApp.java
           cp desktop/res/icon.png cls/
           mkdir -p input
           jar --create --file input/sartname.jar --main-class com.kadir.sartname.DesktopApp -C cls .
           jpackage --type app-image --name "Sartname Karsilastir" --input input --main-jar sartname.jar \
-            --main-class com.kadir.sartname.DesktopApp --icon desktop/res/icon.ico --app-version 1.4 \
+            --main-class com.kadir.sartname.DesktopApp --icon desktop/res/icon.ico --app-version 1.5 \
             --vendor "Abdulkadir Zulkuf Aslan" \
             --add-modules java.base,java.desktop,java.xml,java.prefs,java.naming,jdk.charsets,jdk.localedata,jdk.crypto.ec \
             --java-options "-Dfile.encoding=UTF-8" --java-options "-Dsun.java2d.uiScale.enabled=true" \
